@@ -1,0 +1,169 @@
+"""
+Module: test_autonomous.py
+Description: Unit tests for the AutonomousPresenter that monitors data changes and updates presentations
+
+External Dependencies:
+- pytest: https://docs.pytest.org/
+- pytest-asyncio: https://pytest-asyncio.readthedocs.io/
+- unittest.mock: https://docs.python.org/3/library/unittest.mock.html
+
+Sample Input:
+>>> config = {"monitor_collections": ["papers"], "presentation": "research.pptx"}
+>>> presenter = AutonomousPresenter(config)
+
+Expected Output:
+>>> await presenter.check_for_updates()
+>>> print(presenter.pending_updates)
+[{"collection": "papers", "doc_id": "12345", "action": "update"}]
+
+Example Usage:
+>>> pytest tests/unit/test_autonomous.py -v
+"""
+
+import pytest
+import asyncio
+from unittest.mock import Mock, patch, MagicMock, AsyncMock
+from ppt.core.autonomous import AutonomousPresenter
+
+
+class TestAutonomousPresenter:
+    """Test suite for AutonomousPresenter monitoring and update functionality"""
+    
+    @pytest.fixture
+    def config(self):
+        """Sample configuration for testing"""
+        return {
+            "monitor_collections": ["papers", "metrics"],
+            "presentation_path": "test_presentation.pptx",
+            "update_interval": 300,
+            "arangodb_config": {
+                "host": "localhost",
+                "port": 8529,
+                "database": "test_db"
+            }
+        }
+    
+    @pytest.fixture
+    def presenter(self, config):
+        """Create AutonomousPresenter instance"""
+        with patch('ppt.core.autonomous.ArangoClient'):
+            return AutonomousPresenter(config)
+    
+    @pytest.fixture
+    def mock_db(self):
+        """Mock ArangoDB client"""
+        with patch('ppt.core.autonomous.ArangoClient') as mock:
+            yield mock
+    
+    def test_initialization(self, presenter, config):
+        """Test AutonomousPresenter initializes with correct config"""
+        assert presenter.config == config
+        assert presenter.monitor_collections == ["papers", "metrics"]
+        assert presenter.presentation_path == "test_presentation.pptx"
+    
+    @pytest.mark.asyncio
+    async def test_check_for_updates(self, presenter, mock_db):
+        """Test checking for database updates"""
+        # Mock database changes
+        mock_db.return_value.get_changes.return_value = [
+            {"_id": "papers/123", "title": "New Paper", "_rev": "2"}
+        ]
+        
+        updates = await presenter.check_for_updates()
+        
+        assert len(updates) == 1
+        assert updates[0]["_id"] == "papers/123"
+    
+    @pytest.mark.asyncio
+    async def test_process_update(self, presenter):
+        """Test processing a single update"""
+        update = {
+            "_id": "papers/456",
+            "title": "AI Research",
+            "content": "New findings"
+        }
+        
+        with patch.object(presenter, 'update_presentation') as mock_update:
+            await presenter.process_update(update)
+            mock_update.assert_called_once_with(update)
+    
+    @pytest.mark.asyncio
+    async def test_update_presentation(self, presenter):
+        """Test updating presentation with new content"""
+        update = {
+            "_id": "metrics/789",
+            "metric": "accuracy",
+            "value": 0.95
+        }
+        
+        with patch('ppt.core.editor.PresentationEditor') as mock_editor:
+            mock_instance = mock_editor.return_value
+            mock_instance.update_slide = Mock()
+            
+            await presenter.update_presentation(update)
+            
+            # Verify editor was used
+            mock_editor.assert_called_once()
+            assert mock_instance.update_slide.called
+    
+    @pytest.mark.asyncio
+    async def test_monitor_loop(self, presenter):
+        """Test continuous monitoring loop"""
+        presenter.update_interval = 0.1  # Fast interval for testing
+        
+        with patch.object(presenter, 'check_for_updates') as mock_check:
+            mock_check.return_value = []
+            
+            # Run monitor for a short time
+            monitor_task = asyncio.create_task(presenter.monitor())
+            await asyncio.sleep(0.3)
+            presenter.stop_monitoring = True
+            await monitor_task
+            
+            # Should have checked multiple times
+            assert mock_check.call_count >= 2
+    
+    def test_generate_update_plan(self, presenter):
+        """Test LLM-based update planning"""
+        changes = [
+            {"_id": "papers/111", "title": "Paper 1"},
+            {"_id": "papers/222", "title": "Paper 2"}
+        ]
+        
+        with patch('ppt.core.autonomous.llm_call') as mock_llm:
+            mock_llm.return_value = {
+                "actions": [
+                    {"slide": 3, "action": "update", "content": "New research"},
+                    {"slide": 5, "action": "add_chart", "data": "metrics"}
+                ]
+            }
+            
+            plan = presenter.generate_update_plan(changes)
+            
+            assert len(plan["actions"]) == 2
+            assert plan["actions"][0]["slide"] == 3
+            mock_llm.assert_called_once()
+    
+    def test_notify_completion(self, presenter):
+        """Test notification after updates complete"""
+        update_summary = {
+            "updated_slides": [3, 5, 7],
+            "changes": 3,
+            "timestamp": "2024-01-20T10:00:00"
+        }
+        
+        with patch('ppt.core.autonomous.granger_hub') as mock_hub:
+            presenter.notify_completion(update_summary)
+            
+            mock_hub.notify.assert_called_once()
+            call_args = mock_hub.notify.call_args[0]
+            assert "presentation_updated" in str(call_args)
+
+
+if __name__ == "__main__":
+    # Basic validation
+    config = {"monitor_collections": ["test"], "presentation_path": "test.pptx"}
+    presenter = AutonomousPresenter(config)
+    assert hasattr(presenter, 'monitor'), "AutonomousPresenter missing monitor method"
+    assert hasattr(presenter, 'check_for_updates'), "AutonomousPresenter missing check_for_updates"
+    print("✅ Module validation passed")

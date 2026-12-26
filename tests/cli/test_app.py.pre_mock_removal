@@ -1,0 +1,177 @@
+"""
+Module: test_app.py
+Description: Tests for the CLI application interface using Typer
+
+External Dependencies:
+- pytest: https://docs.pytest.org/
+- typer: https://typer.tiangolo.com/
+- click.testing: https://click.palletsprojects.com/en/8.1.x/testing/
+
+Sample Input:
+>>> from typer.testing import CliRunner
+>>> runner = CliRunner()
+>>> result = runner.invoke(app, ["create", "--title", "Test Presentation"])
+
+Expected Output:
+>>> print(result.exit_code)
+0
+>>> print(result.stdout)
+Created presentation: Test Presentation
+
+Example Usage:
+>>> pytest tests/cli/test_app.py -v
+"""
+
+import pytest
+from typer.testing import CliRunner
+from unittest.mock import patch, MagicMock
+from ppt.cli.app import app
+
+
+class TestCLIApp:
+    """Test suite for granger-ppt CLI commands"""
+    
+    @pytest.fixture
+    def runner(self):
+        """Create CLI test runner"""
+        return CliRunner()
+    
+    @pytest.fixture
+    def mock_builder(self):
+        """Mock PresentationBuilder"""
+        with patch('ppt.cli.app.PresentationBuilder') as mock:
+            yield mock
+    
+    @pytest.fixture
+    def mock_editor(self):
+        """Mock PresentationEditor"""
+        with patch('ppt.cli.app.PresentationEditor') as mock:
+            yield mock
+    
+    def test_cli_help(self, runner):
+        """Test help command displays properly"""
+        result = runner.invoke(app, ["--help"])
+        
+        assert result.exit_code == 0
+        assert "granger-ppt" in result.stdout
+        assert "create" in result.stdout
+        assert "edit" in result.stdout
+        assert "monitor" in result.stdout
+    
+    def test_create_command_basic(self, runner, mock_builder):
+        """Test create command with basic parameters"""
+        mock_instance = mock_builder.return_value
+        mock_instance.save.return_value = "output.pptx"
+        
+        result = runner.invoke(app, [
+            "create",
+            "--title", "Test Presentation",
+            "--output", "test.pptx"
+        ])
+        
+        assert result.exit_code == 0
+        assert "Created presentation" in result.stdout
+        mock_builder.assert_called_once()
+    
+    def test_create_command_with_template(self, runner, mock_builder):
+        """Test create command with template"""
+        result = runner.invoke(app, [
+            "create",
+            "--title", "From Template",
+            "--template", "corporate.pptx",
+            "--slides", "10"
+        ])
+        
+        assert result.exit_code == 0
+        # Verify template was passed to builder
+        call_args = mock_builder.call_args
+        assert call_args is not None
+    
+    def test_edit_command_find_replace(self, runner, mock_editor):
+        """Test edit command with find/replace"""
+        mock_instance = mock_editor.return_value
+        mock_instance.replace_text.return_value = 5  # Changed 5 instances
+        
+        result = runner.invoke(app, [
+            "edit", "presentation.pptx",
+            "--find", "old text",
+            "--replace", "new text"
+        ])
+        
+        assert result.exit_code == 0
+        assert "5" in result.stdout or "replaced" in result.stdout
+        mock_instance.replace_text.assert_called_once_with("old text", "new text")
+    
+    def test_edit_command_update_slide(self, runner, mock_editor):
+        """Test edit command to update specific slide"""
+        result = runner.invoke(app, [
+            "edit", "presentation.pptx",
+            "--slide", "3",
+            "--content", "New slide content"
+        ])
+        
+        assert result.exit_code == 0
+        mock_editor.assert_called_once_with("presentation.pptx")
+    
+    def test_monitor_command(self, runner):
+        """Test monitor command starts autonomous monitoring"""
+        with patch('ppt.cli.app.AutonomousPresenter') as mock_presenter:
+            mock_instance = mock_presenter.return_value
+            mock_instance.monitor = MagicMock()
+            
+            result = runner.invoke(app, [
+                "monitor", "config.json"
+            ])
+            
+            # Monitor runs indefinitely, so we expect it to be called
+            mock_presenter.assert_called_once()
+    
+    def test_agent_command(self, runner):
+        """Test agent command for natural language interface"""
+        with patch('ppt.cli.app.AgentInterface') as mock_agent:
+            mock_instance = mock_agent.return_value
+            mock_instance.execute_command.return_value = {
+                "status": "success",
+                "message": "Updated slide 3"
+            }
+            
+            result = runner.invoke(app, [
+                "agent",
+                "Update slide 3 with Q1 metrics"
+            ])
+            
+            assert result.exit_code == 0
+            assert "success" in result.stdout or "Updated" in result.stdout
+    
+    def test_invalid_file_path(self, runner):
+        """Test error handling for invalid file paths"""
+        result = runner.invoke(app, [
+            "edit", "nonexistent.pptx",
+            "--find", "text"
+        ])
+        
+        # Should handle error gracefully
+        assert result.exit_code != 0 or "error" in result.stdout.lower()
+    
+    def test_create_with_data_source(self, runner, mock_builder):
+        """Test create command with ArangoDB data source"""
+        result = runner.invoke(app, [
+            "create",
+            "--title", "Data Driven",
+            "--data-source", "papers",
+            "--query", "FOR p IN papers RETURN p"
+        ])
+        
+        assert result.exit_code == 0
+        # Verify data source parameters were used
+        mock_builder.assert_called_once()
+
+
+if __name__ == "__main__":
+    # Basic validation
+    from typer.testing import CliRunner
+    runner = CliRunner()
+    result = runner.invoke(app, ["--help"])
+    assert result.exit_code == 0, "CLI help command failed"
+    assert "granger-ppt" in result.stdout, "CLI app name not in help output"
+    print("✅ Module validation passed")

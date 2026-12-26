@@ -1,0 +1,26 @@
+Cannot read termcap database;
+using dumb terminal settings.
+============================= test session starts ==============================
+platform linux -- Python 3.10.11, pytest-8.4.0, pluggy-1.6.0 -- /home/graham/workspace/experiments/ppt/.venv/bin/python3
+cachedir: .pytest_cache
+metadata: {'Python': '3.10.11', 'Platform': 'Linux-6.8.0-57-generic-x86_64-with-glibc2.39', 'Packages': {'pytest': '8.4.0', 'pluggy': '1.6.0'}, 'Plugins': {'metadata': '3.1.1', 'html': '4.1.1', 'cov': '6.1.1', 'json-report': '1.5.0', 'asyncio': '1.0.0', 'anyio': '4.9.0'}}
+rootdir: /home/graham/workspace/experiments/ppt
+configfile: pyproject.toml
+plugins: metadata-3.1.1, html-4.1.1, cov-6.1.1, json-report-1.5.0, asyncio-1.0.0, anyio-4.9.0
+asyncio: mode=strict, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... /home/graham/workspace/experiments/ppt/.venv/lib/python3.10/site-packages/coverage/inorout.py:509: CoverageWarning: Module ppt was never imported. (module-not-imported)
+  self.warn(f"Module {pkg} was never imported.", slug="module-not-imported")
+/home/graham/workspace/experiments/ppt/.venv/lib/python3.10/site-packages/coverage/control.py:915: CoverageWarning: No data was collected. (no-data-collected)
+  self._warn("No data was collected.", slug="no-data-collected")
+/home/graham/workspace/experiments/ppt/.venv/lib/python3.10/site-packages/pytest_cov/plugin.py:336: CovReportWarning: Failed to generate report: No data to report.
+
+  warnings.warn(CovReportWarning(message), stacklevel=1)
+collected 0 items / 1 skipped
+
+WARNING: Failed to generate report: No data to report.
+
+
+================================ tests coverage ================================
+_______________ coverage: platform linux, python 3.10.11-final-0 _______________
+
+============================== 1 skipped in 0.12s ==============================

@@ -1,0 +1,262 @@
+"""
+Module: test_presentation_workflows.py
+Description: End-to-end tests for complete presentation workflows including creation, editing, and autonomous updates
+
+External Dependencies:
+- pytest: https://docs.pytest.org/
+- python-pptx: https://python-pptx.readthedocs.io/
+- pytest-asyncio: https://pytest-asyncio.readthedocs.io/
+
+Sample Input:
+>>> workflow = PresentationWorkflow()
+>>> result = workflow.create_and_populate("Research Report", data_source="papers")
+
+Expected Output:
+>>> print(result)
+{"presentation": "research_report.pptx", "slides": 15, "charts": 3, "status": "success"}
+
+Example Usage:
+>>> pytest tests/e2e/test_presentation_workflows.py -v --e2e
+"""
+
+import pytest
+import asyncio
+import os
+from pathlib import Path
+from unittest.mock import patch, MagicMock
+from pptx import Presentation
+
+from ppt.core.builder import PresentationBuilder
+from ppt.core.editor import PresentationEditor
+from ppt.core.autonomous import AutonomousPresenter
+from ppt.core.agent_interface import AgentInterface
+
+
+class TestPresentationWorkflows:
+    """End-to-end tests for complete presentation workflows"""
+    
+    @pytest.fixture
+    def temp_dir(self, tmp_path):
+        """Create temporary directory for test files"""
+        return tmp_path
+    
+    @pytest.fixture
+    def sample_data(self):
+        """Sample data for testing"""
+        return {
+            "papers": [
+                {"_id": "papers/1", "title": "AI Research", "abstract": "Important findings"},
+                {"_id": "papers/2", "title": "ML Study", "abstract": "New algorithms"}
+            ],
+            "metrics": [
+                {"name": "accuracy", "value": 0.95},
+                {"name": "precision", "value": 0.92}
+            ]
+        }
+    
+    def test_create_presentation_workflow(self, temp_dir, sample_data):
+        """Test complete workflow: create presentation from data"""
+        output_path = temp_dir / "test_presentation.pptx"
+        
+        # Create presentation
+        builder = PresentationBuilder("Research Summary")
+        
+        # Add title slide
+        builder.add_title_slide("Research Summary", "Q1 2024")
+        
+        # Add content from data
+        for paper in sample_data["papers"]:
+            builder.add_content_slide(
+                paper["title"],
+                paper["abstract"]
+            )
+        
+        # Add metrics slide with chart
+        with patch('ppt.core.builder.plt'):  # Mock matplotlib
+            builder.add_chart_slide(
+                "Performance Metrics",
+                sample_data["metrics"],
+                chart_type="bar"
+            )
+        
+        # Save presentation
+        builder.save(str(output_path))
+        
+        # Verify file exists
+        assert output_path.exists()
+        
+        # Verify presentation structure
+        prs = Presentation(str(output_path))
+        assert len(prs.slides) >= 4  # Title + 2 papers + chart
+    
+    def test_edit_presentation_workflow(self, temp_dir):
+        """Test workflow: create then edit presentation"""
+        output_path = temp_dir / "edit_test.pptx"
+        
+        # Create initial presentation
+        builder = PresentationBuilder("Initial Title")
+        builder.add_title_slide("Initial Title", "Version 1")
+        builder.add_content_slide("Content", "Original content here")
+        builder.save(str(output_path))
+        
+        # Edit presentation
+        editor = PresentationEditor(str(output_path))
+        
+        # Replace text
+        changes = editor.replace_text("Initial Title", "Updated Title")
+        assert changes > 0
+        
+        # Update specific slide
+        editor.update_slide(1, "Updated content for slide")
+        
+        # Save changes
+        editor.save()
+        
+        # Verify changes
+        prs = Presentation(str(output_path))
+        title_text = prs.slides[0].shapes.title.text
+        assert "Updated Title" in title_text or "Initial" not in title_text
+    
+    @pytest.mark.asyncio
+    async def test_autonomous_update_workflow(self, temp_dir, sample_data):
+        """Test workflow: autonomous monitoring and updates"""
+        presentation_path = temp_dir / "auto_test.pptx"
+        
+        # Create initial presentation
+        builder = PresentationBuilder("Research Monitor")
+        builder.add_title_slide("Research Monitor", "Auto-updating")
+        builder.save(str(presentation_path))
+        
+        # Configure autonomous presenter
+        config = {
+            "monitor_collections": ["papers"],
+            "presentation_path": str(presentation_path),
+            "update_interval": 1,  # Fast for testing
+            "arangodb_config": {"host": "localhost", "database": "test"}
+        }
+        
+        with patch('ppt.core.autonomous.ArangoClient') as mock_db:
+            presenter = AutonomousPresenter(config)
+            
+            # Simulate database change
+            mock_db.return_value.get_changes.return_value = [
+                {"_id": "papers/3", "title": "New Discovery", "abstract": "Breaking news"}
+            ]
+            
+            # Process update
+            updates = await presenter.check_for_updates()
+            assert len(updates) == 1
+            
+            # Simulate update execution
+            with patch.object(presenter, 'update_presentation'):
+                await presenter.process_update(updates[0])
+    
+    def test_agent_driven_workflow(self, temp_dir):
+        """Test workflow: agent-driven presentation modifications"""
+        output_path = temp_dir / "agent_test.pptx"
+        
+        # Create base presentation
+        builder = PresentationBuilder("Agent Test")
+        builder.add_title_slide("Agent Test", "AI-Driven")
+        builder.add_content_slide("Slide 2", "Content here")
+        builder.save(str(output_path))
+        
+        # Use agent interface
+        agent = AgentInterface()
+        
+        with patch('ppt.core.agent_interface.llm_call') as mock_llm:
+            # Simulate agent understanding
+            mock_llm.return_value = {
+                "action": "update_slide",
+                "slide_number": 2,
+                "new_content": "AI generated content"
+            }
+            
+            # Execute command
+            result = agent.execute_command(
+                "Update slide 2 with AI generated content",
+                context={"presentation": str(output_path)}
+            )
+            
+            assert result["action"] == "update_slide"
+            assert result["slide_number"] == 2
+    
+    def test_data_driven_presentation_workflow(self, temp_dir):
+        """Test workflow: create presentation from ArangoDB query"""
+        output_path = temp_dir / "data_driven.pptx"
+        
+        with patch('ppt.core.builder.ArangoClient') as mock_db:
+            # Mock query results
+            mock_db.return_value.query.return_value = [
+                {"title": "Paper 1", "metrics": {"accuracy": 0.95}},
+                {"title": "Paper 2", "metrics": {"accuracy": 0.92}}
+            ]
+            
+            # Create presentation from query
+            builder = PresentationBuilder("Data Analysis")
+            builder.add_title_slide("Data Analysis", "From ArangoDB")
+            
+            # Add slides from query results
+            results = mock_db.return_value.query("FOR p IN papers RETURN p")
+            for i, item in enumerate(results):
+                builder.add_content_slide(
+                    f"Finding {i+1}: {item['title']}",
+                    f"Accuracy: {item['metrics']['accuracy']}"
+                )
+            
+            builder.save(str(output_path))
+            
+            # Verify
+            assert output_path.exists()
+            prs = Presentation(str(output_path))
+            assert len(prs.slides) >= 3
+    
+    def test_template_based_workflow(self, temp_dir):
+        """Test workflow: create presentation from template"""
+        template_path = temp_dir / "template.pptx"
+        output_path = temp_dir / "from_template.pptx"
+        
+        # Create template
+        template_builder = PresentationBuilder("Template")
+        template_builder.add_title_slide("{{title}}", "{{subtitle}}")
+        template_builder.add_content_slide("{{slide_title}}", "{{content}}")
+        template_builder.save(str(template_path))
+        
+        # Create from template
+        with patch('ppt.core.builder.Presentation') as mock_prs:
+            mock_prs.return_value = Presentation(str(template_path))
+            
+            builder = PresentationBuilder("New Presentation", template=str(template_path))
+            
+            # Verify template was loaded
+            mock_prs.assert_called_with(str(template_path))
+    
+    def test_error_recovery_workflow(self, temp_dir):
+        """Test workflow: error handling and recovery"""
+        output_path = temp_dir / "error_test.pptx"
+        
+        # Test recovery from missing file
+        editor = PresentationEditor(str(output_path))
+        
+        with pytest.raises(FileNotFoundError):
+            editor.load()
+        
+        # Create file and retry
+        builder = PresentationBuilder("Recovery Test")
+        builder.add_title_slide("Recovery Test", "Error handled")
+        builder.save(str(output_path))
+        
+        # Now editing should work
+        editor = PresentationEditor(str(output_path))
+        editor.update_slide(0, "Updated after recovery")
+        editor.save()
+        
+        assert output_path.exists()
+
+
+if __name__ == "__main__":
+    # Basic validation
+    workflow = TestPresentationWorkflows()
+    assert hasattr(workflow, 'test_create_presentation_workflow'), "Missing create workflow test"
+    assert hasattr(workflow, 'test_autonomous_update_workflow'), "Missing autonomous workflow test"
+    print("✅ Module validation passed")

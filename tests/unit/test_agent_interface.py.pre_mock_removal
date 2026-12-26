@@ -1,0 +1,113 @@
+"""
+Module: test_agent_interface.py
+Description: Unit tests for the AgentInterface class that provides natural language command processing
+
+External Dependencies:
+- pytest: https://docs.pytest.org/
+- unittest.mock: https://docs.python.org/3/library/unittest.mock.html
+
+Sample Input:
+>>> agent = AgentInterface()
+>>> command = "Update slide 3 with latest Q1 metrics"
+
+Expected Output:
+>>> result = agent.execute_command(command)
+>>> print(result)
+{"status": "success", "action": "update_slide", "slide": 3, "content": "Q1 metrics"}
+
+Example Usage:
+>>> pytest tests/unit/test_agent_interface.py -v
+"""
+
+import pytest
+from unittest.mock import Mock, patch, MagicMock
+from ppt.core.agent_interface import AgentInterface
+
+
+class TestAgentInterface:
+    """Test suite for AgentInterface natural language processing"""
+    
+    @pytest.fixture
+    def agent(self):
+        """Create AgentInterface instance for testing"""
+        return AgentInterface()
+    
+    @pytest.fixture
+    def mock_llm(self):
+        """Mock llm_call for predictable responses"""
+        with patch('ppt.core.agent_interface.llm_call') as mock:
+            yield mock
+    
+    def test_initialization(self, agent):
+        """Test AgentInterface initializes correctly"""
+        assert agent is not None
+        assert hasattr(agent, 'execute_command')
+    
+    def test_parse_update_command(self, agent, mock_llm):
+        """Test parsing of update slide commands"""
+        mock_llm.return_value = {
+            "action": "update_slide",
+            "slide_number": 3,
+            "content": "New content"
+        }
+        
+        result = agent.execute_command("Update slide 3 with new content")
+        
+        assert result["action"] == "update_slide"
+        assert result["slide_number"] == 3
+        mock_llm.assert_called_once()
+    
+    def test_parse_create_command(self, agent, mock_llm):
+        """Test parsing of create presentation commands"""
+        mock_llm.return_value = {
+            "action": "create_presentation",
+            "title": "Q1 Report",
+            "slides": 10
+        }
+        
+        result = agent.execute_command("Create a 10-slide presentation about Q1 Report")
+        
+        assert result["action"] == "create_presentation"
+        assert result["title"] == "Q1 Report"
+        assert result["slides"] == 10
+    
+    def test_parse_add_chart_command(self, agent, mock_llm):
+        """Test parsing of add chart commands"""
+        mock_llm.return_value = {
+            "action": "add_chart",
+            "slide_number": 5,
+            "chart_type": "bar",
+            "data_source": "sales_data"
+        }
+        
+        result = agent.execute_command("Add a bar chart to slide 5 using sales data")
+        
+        assert result["action"] == "add_chart"
+        assert result["chart_type"] == "bar"
+    
+    def test_invalid_command_handling(self, agent, mock_llm):
+        """Test handling of invalid or unclear commands"""
+        mock_llm.return_value = {"error": "Command not understood"}
+        
+        result = agent.execute_command("This is gibberish")
+        
+        assert "error" in result
+    
+    def test_execute_with_context(self, agent, mock_llm):
+        """Test command execution with presentation context"""
+        context = {"current_slide": 1, "total_slides": 20}
+        mock_llm.return_value = {"action": "next_slide"}
+        
+        result = agent.execute_command("Go to next slide", context=context)
+        
+        assert result["action"] == "next_slide"
+        # Verify context was passed to LLM
+        call_args = mock_llm.call_args
+        assert "context" in str(call_args)
+
+
+if __name__ == "__main__":
+    # Basic validation
+    interface = AgentInterface()
+    assert hasattr(interface, 'execute_command'), "AgentInterface missing execute_command method"
+    print("✅ Module validation passed")
